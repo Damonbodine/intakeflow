@@ -1,5 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getStaffUser, canSeeClient } from "./authHelpers";
 
 export const list = query({
   args: {
@@ -10,6 +11,7 @@ export const list = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     let applications;
     if (args.programId && args.status) {
@@ -59,6 +61,7 @@ export const getById = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (!(await getStaffUser(ctx))) return null;
 
     const app = await ctx.db.get(args.id);
     if (!app) return null;
@@ -81,6 +84,9 @@ export const listByClient = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await canSeeClient(ctx, args.clientId))) return [];
+    // Client Users see their own records, without staff-only notes and scores.
+    const isStaff = (await getStaffUser(ctx)) !== null;
 
     const applications = await ctx.db
       .query("applications")
@@ -90,7 +96,13 @@ export const listByClient = query({
     return await Promise.all(
       applications.map(async (app) => {
         const program = await ctx.db.get(app.programId);
-        return { ...app, programName: program?.name ?? "Unknown" };
+        return {
+          ...app,
+          notes: isStaff ? app.notes : undefined,
+          priorityScore: isStaff ? app.priorityScore : undefined,
+          assignedWorkerId: isStaff ? app.assignedWorkerId : undefined,
+          programName: program?.name ?? "Unknown",
+        };
       })
     );
   },
@@ -101,6 +113,7 @@ export const listByProgram = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     const applications = await ctx.db
       .query("applications")
@@ -129,6 +142,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     // Check for duplicate: same client + program with active status
     const existing = await ctx.db
@@ -186,6 +200,7 @@ export const updateStatus = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Application not found");
@@ -230,6 +245,7 @@ export const assignWorker = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Application not found");
@@ -278,6 +294,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Application not found");
