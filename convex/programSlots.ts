@@ -1,11 +1,13 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getStaffUser, requireRole } from "./authHelpers";
 
 export const listByProgram = query({
   args: { programId: v.id("programs") },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     return await ctx.db
       .query("programSlots")
@@ -25,6 +27,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const now = Date.now();
     const id = await ctx.db.insert("programSlots", {
@@ -68,6 +71,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Program slot not found");
@@ -102,6 +106,7 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Program slot not found");

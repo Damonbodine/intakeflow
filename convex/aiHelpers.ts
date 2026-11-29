@@ -1,7 +1,19 @@
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
+import { getStaffUser } from "./authHelpers";
 
 // ─── Internal Queries (called by AI actions) ─────────────────────────
+
+// Runs with the caller's auth. Every AI action calls this first so only
+// active staff can read client data or spend model calls.
+export const assertStaffCaller = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const user = await getStaffUser(ctx);
+    if (!user) throw new Error("Not authenticated");
+    return user._id;
+  },
+});
 
 export const getClientInternal = internalQuery({
   args: { id: v.id("clients") },
@@ -159,6 +171,7 @@ export const getPriorityScore = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (!(await getStaffUser(ctx))) return null;
 
     return await ctx.db
       .query("aiPriorityScores")
@@ -172,6 +185,7 @@ export const getNeedsAssessment = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (!(await getStaffUser(ctx))) return null;
 
     return await ctx.db
       .query("aiNeedsAssessments")

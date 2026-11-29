@@ -10,6 +10,6 @@ export default function MyApplicationsPage() {
   if (applications.length === 0) return <div className="p-8 text-center text-muted-foreground">You have no applications yet.</div>;
   return (<div><h1 className="text-2xl font-bold mb-6">My Applications</h1>
     <Table><TableHeader><TableRow><TableHead>Program</TableHead><TableHead>Status</TableHead><TableHead>Submitted</TableHead></TableRow></TableHeader>
-    <TableBody>{applications.map((a: any) => (<TableRow key={a._id}><TableCell className="font-medium">{a.programId}</TableCell><TableCell><StatusBadge status={a.status}/></TableCell><TableCell className="text-muted-foreground">{new Date(a.submittedAt).toLocaleDateString()}</TableCell></TableRow>))}</TableBody></Table>
+    <TableBody>{applications.map((a: any) => (<TableRow key={a._id}><TableCell className="font-medium">{a.programName}</TableCell><TableCell><StatusBadge status={a.status}/></TableCell><TableCell className="text-muted-foreground">{new Date(a.submittedAt).toLocaleDateString()}</TableCell></TableRow>))}</TableBody></Table>
   </div>);
 }

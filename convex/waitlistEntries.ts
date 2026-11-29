@@ -1,11 +1,13 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getStaffUser, canSeeClient } from "./authHelpers";
 
 export const listByProgram = query({
   args: { programId: v.id("programs") },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     const entries = await ctx.db
       .query("waitlistEntries")
@@ -37,6 +39,9 @@ export const listByClient = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await canSeeClient(ctx, args.clientId))) return [];
+    // Client Users see their own records, without staff-only notes and scores.
+    const isStaff = (await getStaffUser(ctx)) !== null;
 
     const entries = await ctx.db
       .query("waitlistEntries")
@@ -48,6 +53,7 @@ export const listByClient = query({
         const program = await ctx.db.get(entry.programId);
         return {
           ...entry,
+          priorityScore: isStaff ? entry.priorityScore : 0,
           programName: program?.name ?? "Unknown",
         };
       })
@@ -66,6 +72,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     // Get current max position for program waitlist
     const existingEntries = await ctx.db
@@ -143,6 +150,7 @@ export const promote = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const entry = await ctx.db.get(args.id);
     if (!entry) throw new Error("Waitlist entry not found");
@@ -216,6 +224,7 @@ export const withdraw = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const entry = await ctx.db.get(args.id);
     if (!entry) throw new Error("Waitlist entry not found");
@@ -263,6 +272,7 @@ export const updatePriority = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const entry = await ctx.db.get(args.id);
     if (!entry) throw new Error("Waitlist entry not found");

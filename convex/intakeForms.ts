@@ -1,5 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getStaffUser } from "./authHelpers";
 
 export const list = query({
   args: {
@@ -9,6 +10,7 @@ export const list = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     let forms;
     if (args.status) {
@@ -49,6 +51,7 @@ export const getById = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (!(await getStaffUser(ctx))) return null;
 
     const form = await ctx.db.get(args.id);
     if (!form) return null;
@@ -72,6 +75,7 @@ export const listByClient = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     return await ctx.db
       .query("intakeForms")
@@ -85,6 +89,7 @@ export const getByApplication = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (!(await getStaffUser(ctx))) return null;
 
     return await ctx.db
       .query("intakeForms")
@@ -104,6 +109,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const currentUser = await ctx.db
       .query("users")
@@ -155,6 +161,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Intake form not found");
@@ -206,6 +213,7 @@ export const complete = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const form = await ctx.db.get(args.id);
     if (!form) throw new Error("Intake form not found");

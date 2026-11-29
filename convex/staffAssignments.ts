@@ -1,11 +1,13 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getStaffUser, requireRole } from "./authHelpers";
 
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     const assignments = await ctx.db.query("staffAssignments").collect();
 
@@ -28,6 +30,7 @@ export const listByProgram = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     const assignments = await ctx.db
       .query("staffAssignments")
@@ -51,6 +54,7 @@ export const listByStaff = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     const assignments = await ctx.db
       .query("staffAssignments")
@@ -80,6 +84,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const now = Date.now();
     const id = await ctx.db.insert("staffAssignments", {
@@ -123,6 +128,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Staff assignment not found");
@@ -156,6 +162,7 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Staff assignment not found");

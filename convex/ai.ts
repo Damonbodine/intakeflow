@@ -6,7 +6,9 @@ import { internal as _internal } from "./_generated/api";
 const internal = _internal as any;
 
 const OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
-const MODEL = "nvidia/nemotron-3-super-120b-a12b:free";
+function model() {
+  return process.env.OPENROUTER_MODEL ?? "nvidia/nemotron-3-super-120b-a12b:free";
+}
 
 async function callOpenRouter(
   systemPrompt: string,
@@ -22,7 +24,7 @@ async function callOpenRouter(
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: MODEL,
+      model: model(),
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
@@ -45,11 +47,12 @@ async function callOpenRouter(
 export const generatePriorityScore = action({
   args: { clientId: v.id("clients"), intakeFormId: v.id("intakeForms") },
   handler: async (ctx, args) => {
+    await ctx.runQuery(internal.aiHelpers.assertStaffCaller, {});
     const client = await ctx.runQuery(internal.aiHelpers.getClientInternal, { id: args.clientId });
     if (!client) throw new Error("Client not found");
 
     const intakeForm = await ctx.runQuery(internal.aiHelpers.getIntakeFormInternal, { id: args.intakeFormId });
-    if (!intakeForm) throw new Error("Intake form not found");
+    if (!intakeForm || intakeForm.clientId !== args.clientId) throw new Error("Intake form not found");
 
     const systemPrompt = `You are a social services priority assessment AI. Analyze client intake data and produce a priority score from 1-100 (100 = highest priority/most urgent need). Return ONLY valid JSON with this exact structure:
 {
@@ -85,7 +88,7 @@ Screening Result: ${intakeForm.screeningResult ?? "Pending"}`;
       const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
       parsed = JSON.parse(jsonMatch?.[0] ?? aiResponse);
     } catch {
-      parsed = { score: intakeForm.overallAssessmentScore, factors: [], summary: "AI parsing failed — using assessment score as fallback." };
+      parsed = { score: intakeForm.overallAssessmentScore, factors: [], summary: "AI parsing failed: using assessment score as fallback." };
     }
 
     await ctx.runMutation(internal.aiHelpers.savePriorityScore, {
@@ -105,11 +108,12 @@ Screening Result: ${intakeForm.screeningResult ?? "Pending"}`;
 export const generateNeedsAssessment = action({
   args: { clientId: v.id("clients"), intakeFormId: v.id("intakeForms") },
   handler: async (ctx, args) => {
+    await ctx.runQuery(internal.aiHelpers.assertStaffCaller, {});
     const client = await ctx.runQuery(internal.aiHelpers.getClientInternal, { id: args.clientId });
     if (!client) throw new Error("Client not found");
 
     const intakeForm = await ctx.runQuery(internal.aiHelpers.getIntakeFormInternal, { id: args.intakeFormId });
-    if (!intakeForm) throw new Error("Intake form not found");
+    if (!intakeForm || intakeForm.clientId !== args.clientId) throw new Error("Intake form not found");
 
     const systemPrompt = `You are a social services needs assessment AI. Generate a structured needs assessment from client intake data. Return ONLY valid JSON with this exact structure:
 {
@@ -154,7 +158,7 @@ ${intakeForm.screeningNotes ? `Screening Notes: ${intakeForm.screeningNotes}` : 
         barriers: [],
         recommendedPrograms: [],
         safetyConcerns: [],
-        summary: "AI parsing failed — review intake data manually.",
+        summary: "AI parsing failed: review intake data manually.",
       };
     }
 
@@ -178,6 +182,7 @@ ${intakeForm.screeningNotes ? `Screening Notes: ${intakeForm.screeningNotes}` : 
 export const generateWaitlistRecommendations = action({
   args: { programId: v.id("programs") },
   handler: async (ctx, args) => {
+    await ctx.runQuery(internal.aiHelpers.assertStaffCaller, {});
     const program = await ctx.runQuery(internal.aiHelpers.getProgramInternal, { id: args.programId });
     if (!program) throw new Error("Program not found");
 
@@ -241,7 +246,7 @@ Recommend the top ${Math.min(availableSlots, waitlistEntries.length)} clients fo
           waitDays: Math.round((now - e.addedAt) / (1000 * 60 * 60 * 24)),
           fitScore: "Medium",
         })),
-        summary: "AI parsing failed — showing clients by priority score.",
+        summary: "AI parsing failed: showing clients by priority score.",
       };
     }
 
@@ -258,6 +263,7 @@ export const draftClientCommunication = action({
     communicationType: v.string(),
   },
   handler: async (ctx, args) => {
+    await ctx.runQuery(internal.aiHelpers.assertStaffCaller, {});
     const client = await ctx.runQuery(internal.aiHelpers.getClientInternal, { id: args.clientId });
     if (!client) throw new Error("Client not found");
 
@@ -299,7 +305,7 @@ Draft a ${args.communicationType} for this client about their waitlist status.`;
       parsed = JSON.parse(jsonMatch?.[0] ?? aiResponse);
     } catch {
       parsed = {
-        subject: `Waitlist Update — ${program.name}`,
+        subject: `Waitlist Update: ${program.name}`,
         body: `Dear ${client.firstName},\n\nThis is an update regarding your position on the waitlist for ${program.name}. You are currently #${position} on the waitlist. We will notify you as soon as a spot becomes available.\n\nThank you for your patience.`,
         estimatedWaitInfo: estimatedDays ? `Approximately ${estimatedDays} days` : "We are unable to provide an estimate at this time",
         interimResources: [],

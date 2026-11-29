@@ -1,5 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getStaffUser, canSeeClient } from "./authHelpers";
 
 export const list = query({
   args: {
@@ -9,6 +10,7 @@ export const list = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     let enrollments;
     if (args.programId && args.status) {
@@ -53,6 +55,7 @@ export const getById = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (!(await getStaffUser(ctx))) return null;
 
     const enrollment = await ctx.db.get(args.id);
     if (!enrollment) return null;
@@ -75,6 +78,7 @@ export const listByProgram = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     const enrollments = await ctx.db
       .query("enrollments")
@@ -98,6 +102,9 @@ export const listByClient = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await canSeeClient(ctx, args.clientId))) return [];
+    // Client Users see their own records, without staff-only notes and scores.
+    const isStaff = (await getStaffUser(ctx)) !== null;
 
     const enrollments = await ctx.db
       .query("enrollments")
@@ -109,6 +116,9 @@ export const listByClient = query({
         const program = await ctx.db.get(enr.programId);
         return {
           ...enr,
+          progressNotes: isStaff ? enr.progressNotes : undefined,
+          dischargeReason: isStaff ? enr.dischargeReason : undefined,
+          assignedStaffId: isStaff ? enr.assignedStaffId : undefined,
           programName: program?.name ?? "Unknown",
         };
       })
@@ -128,6 +138,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const program = await ctx.db.get(args.programId);
     if (!program) throw new Error("Program not found");
@@ -209,6 +220,7 @@ export const updateStatus = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const enrollment = await ctx.db.get(args.id);
     if (!enrollment) throw new Error("Enrollment not found");
@@ -344,6 +356,7 @@ export const assignStaff = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const enrollment = await ctx.db.get(args.id);
     if (!enrollment) throw new Error("Enrollment not found");
@@ -400,6 +413,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Enrollment not found");

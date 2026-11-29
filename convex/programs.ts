@@ -1,5 +1,9 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getActiveUser, requireRole, STAFF_ROLES } from "./authHelpers";
+
+// Client Users only see programs that are open to the public.
+const PUBLIC_STATUSES = ["Active", "Full"];
 
 export const list = query({
   args: {
@@ -9,6 +13,9 @@ export const list = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    const user = await getActiveUser(ctx);
+    if (!user) return [];
+    const isStaff = STAFF_ROLES.includes(user.role);
 
     let programs;
     if (args.category && args.status) {
@@ -32,6 +39,8 @@ export const list = query({
       programs = await ctx.db.query("programs").collect();
     }
 
+    if (!isStaff) programs = programs.filter((p) => PUBLIC_STATUSES.includes(p.status));
+
     return await Promise.all(
       programs.map(async (p) => {
         const manager = await ctx.db.get(p.managerId);
@@ -46,9 +55,12 @@ export const getById = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    const user = await getActiveUser(ctx);
+    if (!user) return null;
 
     const program = await ctx.db.get(args.id);
     if (!program) return null;
+    if (!STAFF_ROLES.includes(user.role) && !PUBLIC_STATUSES.includes(program.status)) return null;
 
     const manager = await ctx.db.get(program.managerId);
     return { ...program, managerName: manager?.name ?? "Unassigned" };
@@ -70,6 +82,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const currentUser = await ctx.db
       .query("users")
@@ -126,6 +139,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Program not found");
@@ -165,6 +179,7 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Program not found");

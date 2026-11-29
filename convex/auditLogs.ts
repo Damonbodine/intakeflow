@@ -1,5 +1,11 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getActiveUser, getStaffUser } from "./authHelpers";
+
+async function isAdmin(ctx: Parameters<typeof getActiveUser>[0]) {
+  const user = await getActiveUser(ctx);
+  return user?.role === "Admin";
+}
 
 export const list = query({
   args: {
@@ -12,6 +18,7 @@ export const list = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await isAdmin(ctx))) return [];
 
     let logs;
     if (args.action) {
@@ -64,6 +71,7 @@ export const getById = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (!(await isAdmin(ctx))) return null;
 
     const log = await ctx.db.get(args.id);
     if (!log) return null;
@@ -75,7 +83,7 @@ export const getById = query({
 
 export const create = mutation({
   args: {
-    userId: v.id("users"),
+    userId: v.optional(v.id("users")),
     action: v.string(),
     entityType: v.string(),
     entityId: v.string(),
@@ -85,9 +93,15 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    // Entries are always recorded as the signed-in staff member.
+    const me = await getStaffUser(ctx);
+    if (!me) throw new Error("Not authenticated");
+    if (args.userId !== undefined && args.userId !== me._id) {
+      throw new Error("Audit entries are always recorded as yourself");
+    }
 
     const id = await ctx.db.insert("auditLogs", {
-      userId: args.userId,
+      userId: me._id,
       action: args.action as any,
       entityType: args.entityType,
       entityId: args.entityId,

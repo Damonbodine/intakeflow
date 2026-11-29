@@ -1,11 +1,13 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getStaffUser, requireRole } from "./authHelpers";
 
 export const list = query({
   args: { search: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     const allClients = await ctx.db.query("clients").collect();
 
@@ -27,6 +29,7 @@ export const getById = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    if (!(await getStaffUser(ctx))) return null;
 
     const client = await ctx.db.get(args.id);
     if (!client) return null;
@@ -72,6 +75,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const now = Date.now();
     const id = await ctx.db.insert("clients", {
@@ -125,6 +129,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    if (!(await getStaffUser(ctx))) throw new Error("Not authenticated");
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Client not found");
@@ -162,6 +167,7 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
+    await requireRole(ctx, ["Admin", "ProgramManager"]);
 
     const existing = await ctx.db.get(args.id);
     if (!existing) throw new Error("Client not found");
@@ -190,6 +196,7 @@ export const search = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    if (!(await getStaffUser(ctx))) return [];
 
     const allClients = await ctx.db.query("clients").collect();
     const q = args.query.toLowerCase();

@@ -22,8 +22,11 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { withPreservedDemoQuery } from "@/lib/demo";
+import { UserButton } from "@clerk/nextjs";
 
-const navItems = [
+type NavItem = { label: string; href: string; icon: typeof FileText; adminOnly?: boolean };
+
+const navItems: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Clients", href: "/clients", icon: Users },
   { label: "Programs", href: "/programs", icon: FolderKanban },
@@ -33,7 +36,14 @@ const navItems = [
   { label: "Enrollments", href: "/enrollments", icon: GraduationCap },
   { label: "Staff", href: "/staff", icon: UserCog },
   { label: "Reports", href: "/reports", icon: BarChart3 },
-  { label: "Audit Log", href: "/audit-log", icon: ShieldCheck },
+  { label: "Audit Log", href: "/audit-log", icon: ShieldCheck, adminOnly: true },
+  { label: "Users", href: "/users", icon: UserCog, adminOnly: true },
+];
+
+// Client Users only get their own applications and the public program list.
+const clientNavItems: NavItem[] = [
+  { label: "My Applications", href: "/my-applications", icon: FileText },
+  { label: "Programs", href: "/programs", icon: FolderKanban },
 ];
 
 export function AppSidebar() {
@@ -44,6 +54,10 @@ export function AppSidebar() {
     api.notifications.getUnreadCount,
     user?._id ? { userId: user._id } : "skip"
   );
+  const isStaff = user?.role === "Admin" || user?.role === "ProgramManager" || user?.role === "IntakeWorker";
+  const visibleItems = isStaff
+    ? navItems.filter((item) => !item.adminOnly || user?.role === "Admin")
+    : clientNavItems;
 
   return (
     <aside className="flex h-screen w-64 flex-col border-r border-sidebar-border bg-sidebar">
@@ -53,7 +67,7 @@ export function AppSidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        {navItems.map((item) => {
+        {visibleItems.map((item) => {
           const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
           return (
             <Link
@@ -85,12 +99,18 @@ export function AppSidebar() {
             )}
           </Button>
         </Link>
-        <Link href={withPreservedDemoQuery("/search", searchParams)}>
-          <Button variant="ghost" className="w-full justify-start gap-3 text-sidebar-foreground">
-            <Search className="h-4 w-4" />
-            Search
-          </Button>
-        </Link>
+        {isStaff && (
+          <Link href={withPreservedDemoQuery("/search", searchParams)}>
+            <Button variant="ghost" className="w-full justify-start gap-3 text-sidebar-foreground">
+              <Search className="h-4 w-4" />
+              Search
+            </Button>
+          </Link>
+        )}
+        <div className="flex items-center gap-3 px-3 pt-3">
+          <UserButton />
+          <span className="truncate text-sm text-sidebar-foreground">{user?.name}</span>
+        </div>
       </div>
     </aside>
   );
