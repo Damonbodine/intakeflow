@@ -1,5 +1,9 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { draftAnswersFields } from "./lib/intakeAnswers";
+
+const eligibilityStatus = v.union(v.literal("eligible"), v.literal("likely_eligible"), v.literal("not_eligible"));
+const language = v.union(v.literal("en"), v.literal("es"));
 
 export default defineSchema({
   users: defineTable({
@@ -42,6 +46,13 @@ export default defineSchema({
     emergencyContactName: v.optional(v.string()),
     emergencyContactPhone: v.optional(v.string()),
     riskScore: v.optional(v.number()),
+    // Added for the public application form and eligibility rules.
+    annualIncome: v.optional(v.number()),
+    county: v.optional(v.string()),
+    hasDependents: v.optional(v.boolean()),
+    preferredLanguage: v.optional(language),
+    emailUpdates: v.optional(v.boolean()),
+    source: v.optional(v.union(v.literal("Staff"), v.literal("PublicForm"))),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -64,6 +75,24 @@ export default defineSchema({
     status: v.union(v.literal("Draft"), v.literal("Active"), v.literal("Full"), v.literal("Suspended"), v.literal("Completed"), v.literal("Archived")),
     requiresScreening: v.boolean(),
     isRecurring: v.boolean(),
+    // Machine-checkable eligibility rules, edited on the program page.
+    eligibilityRules: v.optional(
+      v.object({
+        incomeLimitPercentFpl: v.optional(v.number()),
+        minAge: v.optional(v.number()),
+        maxAge: v.optional(v.number()),
+        zipCodes: v.optional(v.array(v.string())),
+        counties: v.optional(v.array(v.string())),
+        requireDependents: v.optional(v.boolean()),
+        requireVeteran: v.optional(v.boolean()),
+        requireDisability: v.optional(v.boolean()),
+        housingStatuses: v.optional(v.array(v.string())),
+        updatedAt: v.optional(v.number()),
+        updatedBy: v.optional(v.id("users")),
+      })
+    ),
+    // Active and Full programs show on the public form unless this is false.
+    acceptsPublicApplications: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -84,6 +113,19 @@ export default defineSchema({
     referralSource: v.optional(v.union(v.literal("SelfReferral"), v.literal("CommunityOrg"), v.literal("GovernmentAgency"), v.literal("Healthcare"), v.literal("School"), v.literal("Other"))),
     notes: v.optional(v.string()),
     urgencyLevel: v.union(v.literal("Low"), v.literal("Medium"), v.literal("High"), v.literal("Critical")),
+    // Added for the public application form.
+    source: v.optional(v.union(v.literal("Staff"), v.literal("PublicForm"))),
+    referenceNumber: v.optional(v.string()),
+    draftId: v.optional(v.id("applicationDrafts")),
+    applicantNeeds: v.optional(v.array(v.string())),
+    applicantStatement: v.optional(v.string()),
+    consentVersion: v.optional(v.number()),
+    consentAcceptedAt: v.optional(v.number()),
+    consentLanguage: v.optional(language),
+    eligibilityAtSubmit: v.optional(eligibilityStatus),
+    infoRequestedAt: v.optional(v.number()),
+    // Last status we emailed the applicant about, so a repeat change sends nothing.
+    lastApplicantEmailKind: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -92,7 +134,8 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_assignedWorkerId", ["assignedWorkerId"])
     .index("by_programId_status", ["programId", "status"])
-    .index("by_clientId_programId", ["clientId", "programId"]),
+    .index("by_clientId_programId", ["clientId", "programId"])
+    .index("by_referenceNumber", ["referenceNumber"]),
   waitlistEntries: defineTable({
     applicationId: v.id("applications"),
     programId: v.id("programs"),
@@ -215,8 +258,10 @@ export default defineSchema({
     .index("by_clientId", ["clientId"])
     .index("by_intakeFormId", ["intakeFormId"]),
   auditLogs: defineTable({
-    userId: v.id("users"),
-    action: v.union(v.literal("Create"), v.literal("Update"), v.literal("Delete"), v.literal("StatusChange"), v.literal("Enroll"), v.literal("Discharge"), v.literal("Login"), v.literal("Export")),
+    // Empty only for entries made by someone without an account (the public form).
+    userId: v.optional(v.id("users")),
+    actorLabel: v.optional(v.string()),
+    action: v.union(v.literal("Create"), v.literal("Update"), v.literal("Delete"), v.literal("StatusChange"), v.literal("Enroll"), v.literal("Discharge"), v.literal("Login"), v.literal("Export"), v.literal("View")),
     entityType: v.string(),
     entityId: v.string(),
     previousValue: v.optional(v.string()),
@@ -227,4 +272,108 @@ export default defineSchema({
     .index("by_entityType", ["entityType"])
     .index("by_action", ["action"])
     .index("by_entityType_entityId", ["entityType", "entityId"]),
+
+  // A public application in progress. The applicant holds a 256-bit token; we
+  // keep only its SHA-256 hash. Answers are cleared once the application is
+  // submitted (they then live on the client record), and the row is deleted
+  // when it expires.
+  applicationDrafts: defineTable({
+    tokenHash: v.string(),
+    status: v.union(v.literal("draft"), v.literal("submitted")),
+    language,
+    step: v.number(),
+    answers: v.object(draftAnswersFields),
+    preselectedProgramId: v.optional(v.id("programs")),
+    referenceNumber: v.optional(v.string()),
+    clientId: v.optional(v.id("clients")),
+    applicationIds: v.optional(v.array(v.id("applications"))),
+    results: v.optional(
+      v.array(
+        v.object({
+          programName: v.string(),
+          applied: v.boolean(),
+          status: eligibilityStatus,
+          reasonsEn: v.array(v.string()),
+          reasonsEs: v.array(v.string()),
+        })
+      )
+    ),
+    infoRequestedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    submittedAt: v.optional(v.number()),
+    expiresAt: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_expiresAt", ["expiresAt"]),
+
+  // Files an applicant or staff member attached. Staff-only download.
+  applicationDocuments: defineTable({
+    storageId: v.id("_storage"),
+    draftId: v.optional(v.id("applicationDrafts")),
+    clientId: v.optional(v.id("clients")),
+    applicationId: v.optional(v.id("applications")),
+    fileName: v.string(),
+    contentType: v.string(),
+    size: v.number(),
+    documentType: v.string(),
+    uploadedBy: v.union(v.literal("Applicant"), v.literal("Staff")),
+    uploadedByUserId: v.optional(v.id("users")),
+    verification: v.union(v.literal("pending"), v.literal("verified"), v.literal("rejected")),
+    createdAt: v.number(),
+  })
+    .index("by_draftId", ["draftId"])
+    .index("by_clientId", ["clientId"])
+    .index("by_applicationId", ["applicationId"])
+    .index("by_storageId", ["storageId"]),
+
+  // Every version of the consent text applicants agree to. Never edited in
+  // place: a change adds a new version, so old agreements stay readable.
+  consentVersions: defineTable({
+    version: v.number(),
+    textEn: v.string(),
+    textEs: v.string(),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_version", ["version"]),
+
+  // Every email the app sends or would send. "logged" means no email provider
+  // is configured, so the message was recorded here instead of sent.
+  outbox: defineTable({
+    kind: v.union(
+      v.literal("ResumeLink"),
+      v.literal("ApplicationReceived"),
+      v.literal("NeedsMoreInfo"),
+      v.literal("Approved"),
+      v.literal("Waitlisted"),
+      v.literal("Declined")
+    ),
+    to: v.string(),
+    language,
+    subject: v.string(),
+    html: v.string(),
+    text: v.string(),
+    status: v.union(
+      v.literal("queued"),
+      v.literal("sending"),
+      v.literal("sent"),
+      v.literal("logged"),
+      v.literal("failed")
+    ),
+    attempts: v.number(),
+    providerId: v.optional(v.string()),
+    error: v.optional(v.string()),
+    applicationId: v.optional(v.id("applications")),
+    clientId: v.optional(v.id("clients")),
+    sentAt: v.optional(v.number()),
+  })
+    .index("by_status", ["status"])
+    .index("by_applicationId", ["applicationId"]),
+
+  // Fixed-window counters for abuse limits on the public form.
+  rateLimits: defineTable({
+    key: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
+  }).index("by_key", ["key"]),
 });

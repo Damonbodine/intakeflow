@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { getStaffUser, canSeeClient } from "./authHelpers";
+import { queueStatusEmail } from "./lib/applicantEmails";
 
 export const list = query({
   args: {
@@ -189,6 +190,7 @@ export const create = mutation({
         enrolledAt: now,
         updatedAt: now,
       });
+      await queueStatusEmail(ctx, args.applicationId, "Enrolled");
     }
 
     const currentUser = await ctx.db
@@ -286,6 +288,7 @@ export const updateStatus = mutation({
             enrolledAt: now,
             updatedAt: now,
           });
+          await queueStatusEmail(ctx, topEntry.applicationId, "Enrolled");
 
           // Update program counts (enrollment goes back up, waitlist goes down)
           const updatedProgram = await ctx.db.get(enrollment.programId);
