@@ -17,6 +17,9 @@ import {
   BarChart3,
   Search,
   GraduationCap,
+  Mail,
+  FileSignature,
+  HandCoins,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +39,9 @@ const navItems: NavItem[] = [
   { label: "Enrollments", href: "/enrollments", icon: GraduationCap },
   { label: "Staff", href: "/staff", icon: UserCog },
   { label: "Reports", href: "/reports", icon: BarChart3 },
+  { label: "Funder Report", href: "/reports/funders", icon: HandCoins },
+  { label: "Outbox", href: "/outbox", icon: Mail },
+  { label: "Consent Text", href: "/consent", icon: FileSignature, adminOnly: true },
   { label: "Audit Log", href: "/audit-log", icon: ShieldCheck, adminOnly: true },
   { label: "Users", href: "/users", icon: UserCog, adminOnly: true },
 ];
@@ -68,7 +74,10 @@ export function AppSidebar() {
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
         {visibleItems.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+          const matches = (href: string) => pathname === href || pathname.startsWith(href + "/");
+          // Highlight only the most specific match ("/reports/funders" over "/reports").
+          const isActive =
+            matches(item.href) && !visibleItems.some((other) => other.href.length > item.href.length && matches(other.href));
           return (
             <Link
               key={item.href}

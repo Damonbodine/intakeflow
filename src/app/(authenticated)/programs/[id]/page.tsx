@@ -5,11 +5,15 @@ import { useParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/components/status-badge";
 import { Progress } from "@/components/ui/progress";
+import { EligibilityRulesEditor } from "@/components/intake/eligibility-rules-editor";
 import type { Id } from "@convex/_generated/dataModel";
 
 export default function ProgramDetailPage() {
   const params = useParams();
-  const program = useQuery(api.programs.getById, { id: params.id as Id<"programs"> });
+  const programId = params.id as Id<"programs">;
+  const program = useQuery(api.programs.getById, { id: programId });
+  const user = useQuery(api.users.getCurrentUser);
+  const isStaff = user?.role === "Admin" || user?.role === "ProgramManager" || user?.role === "IntakeWorker";
 
   if (program === undefined) return <div className="p-8 text-muted-foreground">Loading...</div>;
   if (!program) return <div className="p-8 text-muted-foreground">Program not found</div>;
@@ -44,6 +48,7 @@ export default function ProgramDetailPage() {
           </CardContent>
         </Card>
       </div>
+      {isStaff && <EligibilityRulesEditor programId={programId} canEdit={user?.role === "Admin" || user?.role === "ProgramManager"} />}
     </div>
   );
 }
