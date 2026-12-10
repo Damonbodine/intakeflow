@@ -1,6 +1,9 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { getStaffUser, canSeeClient } from "./authHelpers";
+import { getStaffUser, canSeeClient, requireRole, STAFF_ROLES } from "./authHelpers";
+import { queueApplicantEmail, queueStatusEmail, resumeUrl } from "./lib/applicantEmails";
+import { getConsentVersion } from "./lib/consent";
+import { DRAFT_LIFETIME_MS, generateToken, hashToken, logAudit, userError } from "./lib/intake";
 
 export const list = query({
   args: {
@@ -218,6 +221,9 @@ export const updateStatus = mutation({
     if (args.status === "Completed" || args.status === "Discharged") updates.completedAt = now;
 
     await ctx.db.patch(args.id, updates);
+    if (previousStatus !== args.status) {
+      await queueStatusEmail(ctx, args.id, args.status as typeof existing.status);
+    }
 
     const currentUser = await ctx.db
       .query("users")
@@ -319,5 +325,124 @@ export const update = mutation({
         createdAt: Date.now(),
       });
     }
+  },
+});
+// ─── Online applications ───────────────────────────────────────────────────
+
+/**
+ * Staff only: what the applicant told us on the public form, the consent they
+ * agreed to, and records that may be the same person.
+ */
+export const getApplicantDetails = query({
+  args: { id: v.id("applications") },
+  handler: async (ctx, args) => {
+    if (!(await getStaffUser(ctx))) return null;
+    const app = await ctx.db.get(args.id);
+    if (!app) return null;
+    const client = await ctx.db.get(app.clientId);
+    if (!client) return null;
+
+    const consent = app.consentVersion !== undefined ? await getConsentVersion(ctx, app.consentVersion) : null;
+    const consentText = consent ? (app.consentLanguage === "es" ? consent.textEs : consent.textEn) : null;
+
+    // Possible duplicates: same phone, or same last name and birth date.
+    const candidates = new Map<string, { _id: typeof client._id; name: string; createdAt: number; reason: string }>();
+    if (client.phone && client.phone.replace(/\D/g, "").length >= 7) {
+      const samePhone = await ctx.db
+        .query("clients")
+        .withIndex("by_phone", (q) => q.eq("phone", client.phone))
+        .take(10);
+      for (const c of samePhone) {
+        if (c._id !== client._id) candidates.set(c._id, { _id: c._id, name: `${c.firstName} ${c.lastName}`, createdAt: c.createdAt, reason: "Same phone number" });
+      }
+    }
+    const sameName = await ctx.db
+      .query("clients")
+      .withIndex("by_lastName", (q) => q.eq("lastName", client.lastName))
+      .take(200);
+    for (const c of sameName) {
+      if (c._id !== client._id && c.dateOfBirth === client.dateOfBirth && !candidates.has(c._id)) {
+        candidates.set(c._id, { _id: c._id, name: `${c.firstName} ${c.lastName}`, createdAt: c.createdAt, reason: "Same last name and birth date" });
+      }
+    }
+
+    const draft = app.draftId ? await ctx.db.get(app.draftId) : null;
+    return {
+      source: app.source ?? "Staff",
+      referenceNumber: app.referenceNumber ?? null,
+      needs: app.applicantNeeds ?? [],
+      statement: app.applicantStatement ?? null,
+      eligibilityAtSubmit: app.eligibilityAtSubmit ?? null,
+      consent: app.consentVersion !== undefined
+        ? { version: app.consentVersion, acceptedAt: app.consentAcceptedAt ?? null, language: app.consentLanguage ?? "en", text: consentText }
+        : null,
+      preferredLanguage: client.preferredLanguage ?? null,
+      canEmail: !!client.email && client.emailUpdates === true,
+      infoRequestedAt: app.infoRequestedAt ?? null,
+      infoLinkActive: !!(draft && draft.infoRequestedAt && draft.expiresAt > Date.now()),
+      possibleDuplicates: Array.from(candidates.values()).slice(0, 5),
+    };
+  },
+});
+
+/**
+ * Staff only: ask an online applicant for more information. Emails them a new
+ * private link where they can add documents. Any older link stops working.
+ */
+export const requestMoreInfo = mutation({
+  args: { id: v.id("applications") },
+  handler: async (ctx, args) => {
+    const user = await requireRole(ctx, STAFF_ROLES);
+    const app = await ctx.db.get(args.id);
+    if (!app) throw userError("NOT_FOUND", "Application not found");
+    const client = await ctx.db.get(app.clientId);
+    if (!client) throw userError("NOT_FOUND", "Client not found");
+    if (!client.email || client.emailUpdates !== true) {
+      throw userError("NO_EMAIL", "This applicant did not ask for email updates. Please call them instead.");
+    }
+
+    const now = Date.now();
+    const token = generateToken();
+    const tokenHash = await hashToken(token);
+    const language = client.preferredLanguage ?? "en";
+    const draft = app.draftId ? await ctx.db.get(app.draftId) : null;
+    if (draft) {
+      await ctx.db.patch(draft._id, { tokenHash, infoRequestedAt: now, updatedAt: now, expiresAt: now + DRAFT_LIFETIME_MS });
+    } else {
+      const draftId = await ctx.db.insert("applicationDrafts", {
+        tokenHash,
+        status: "submitted",
+        language,
+        step: 6,
+        answers: {},
+        referenceNumber: app.referenceNumber,
+        clientId: client._id,
+        applicationIds: [app._id],
+        results: [],
+        infoRequestedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        submittedAt: app.submittedAt,
+        expiresAt: now + DRAFT_LIFETIME_MS,
+      });
+      await ctx.db.patch(app._id, { draftId });
+    }
+    await ctx.db.patch(app._id, { infoRequestedAt: now, lastApplicantEmailKind: "NeedsMoreInfo", updatedAt: now });
+    await queueApplicantEmail(ctx, {
+      kind: "NeedsMoreInfo",
+      to: client.email,
+      language,
+      referenceNumber: app.referenceNumber,
+      link: resumeUrl(token),
+      applicationId: app._id,
+      clientId: client._id,
+    });
+    await logAudit(ctx, {
+      user,
+      action: "Update",
+      entityType: "applications",
+      entityId: app._id,
+      details: "Asked the applicant for more information by email",
+    });
   },
 });

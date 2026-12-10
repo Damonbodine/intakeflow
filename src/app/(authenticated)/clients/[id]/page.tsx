@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/status-badge";
 import { PriorityScoreCard } from "@/components/priority-score-card";
 import { NeedsAssessmentPanel } from "@/components/needs-assessment-panel";
+import { ClientEligibilityCard } from "@/components/intake/client-eligibility-card";
+import { ClientDocumentsPanel } from "@/components/intake/client-documents-panel";
 import type { Id } from "@convex/_generated/dataModel";
 
 export default function ClientDetailPage() {
@@ -14,6 +16,7 @@ export default function ClientDetailPage() {
   const clientId = params.id as Id<"clients">;
   const client = useQuery(api.clients.getById, { id: clientId });
   const intakeForms = useQuery(api.intakeForms.listByClient, { clientId });
+  const user = useQuery(api.users.getCurrentUser);
 
   if (client === undefined) return <div className="p-8 text-muted-foreground">Loading...</div>;
   if (!client) return <div className="p-8 text-muted-foreground">Client not found</div>;
@@ -56,6 +59,8 @@ export default function ClientDetailPage() {
         <PriorityScoreCard clientId={clientId} intakeFormId={latestCompletedForm?._id} />
         <NeedsAssessmentPanel clientId={clientId} intakeFormId={latestCompletedForm?._id} />
       </div>
+      <ClientEligibilityCard clientId={clientId} />
+      <ClientDocumentsPanel clientId={clientId} canDelete={user?.role === "Admin" || user?.role === "ProgramManager"} />
     </div>
   );
 }

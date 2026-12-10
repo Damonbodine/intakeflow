@@ -14,7 +14,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 
-const actionTypes = ["All", "Create", "Update", "Delete", "StatusChange", "Login", "Logout"];
+const actionTypes = ["All", "Create", "Update", "Delete", "StatusChange", "View", "Export", "Login", "Logout"];
 const entityTypes = [
   "All",
   "Client",
@@ -25,6 +25,8 @@ const entityTypes = [
   "IntakeForm",
   "StaffAssignment",
   "User",
+  "applicationDocuments",
+  "reports",
 ];
 
 const actionBadgeColors: Record<string, string> = {
@@ -34,6 +36,8 @@ const actionBadgeColors: Record<string, string> = {
   StatusChange: "bg-amber-100 text-amber-800",
   Login: "bg-indigo-100 text-indigo-800",
   Logout: "bg-gray-100 text-gray-800",
+  View: "bg-slate-100 text-slate-800",
+  Export: "bg-purple-100 text-purple-800",
 };
 
 export function AuditLogTable() {

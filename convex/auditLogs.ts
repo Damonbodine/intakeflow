@@ -56,10 +56,10 @@ export const list = query({
     // Resolve user names
     return await Promise.all(
       logs.map(async (log) => {
-        const user = await ctx.db.get(log.userId);
+        const user = log.userId ? await ctx.db.get(log.userId) : null;
         return {
           ...log,
-          userName: user?.name ?? "Unknown",
+          userName: user?.name ?? log.actorLabel ?? "Unknown",
         };
       })
     );
@@ -76,8 +76,8 @@ export const getById = query({
     const log = await ctx.db.get(args.id);
     if (!log) return null;
 
-    const user = await ctx.db.get(log.userId);
-    return { ...log, userName: user?.name ?? "Unknown" };
+    const user = log.userId ? await ctx.db.get(log.userId) : null;
+    return { ...log, userName: user?.name ?? log.actorLabel ?? "Unknown" };
   },
 });
 
